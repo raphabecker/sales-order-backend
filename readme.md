@@ -4,6 +4,12 @@ A sales order and inventory API that keeps pricing, stock and order history cons
 
 Built with **TypeScript, Node.js, SAP CAP, OData v4 and SQLite**. It runs locally without a SAP account, cloud subscription, global CAP CLI or database installation. The business rules and order service are independent of CAP; the framework is an adapter for HTTP, authorization and transactions.
 
+## Project scope
+
+This is a personal software engineering project exploring how sales orders and inventory can remain consistent under concurrent requests, retries and failures. The goal is to evolve the current order API into an order management system with a traceable inventory ledger and a fulfillment workflow, while keeping the business rules testable independently of the HTTP framework.
+
+Version 0.2.0 is a functional development baseline, not a finished product or a production deployment. The [roadmap](docs/roadmap.md) describes proposed next iterations and their acceptance criteria. AI-assisted tooling has been used in the project, including documentation work.
+
 ## Run locally
 
 Install Node.js 22.12 or newer and npm. Node 22 LTS is selected in `.nvmrc`.
@@ -13,6 +19,12 @@ npm ci
 npm run check
 npm run dev
 ```
+
+### Offline development
+
+The running local API does not require internet access, a SAP account, Docker or external services. Installation is a separate step: a fresh `npm ci` normally downloads packages, and the native SQLite driver may also require a compatible binary or build toolchain. For an offline workspace, use the approved dependency preparation process for the target operating system and Node version. If the complete npm cache and required native artifacts are available, `npm ci --offline` can be attempted. A lockfile alone is not sufficient.
+
+Once the dependencies are installed, use `npm run dev` for the in-memory mode and `npm run check` for verification. Persistent-mode tests additionally exercise the native SQLite driver. Offline installation and execution must be verified in the actual target environment.
 
 The API listens on **http://127.0.0.1:4004/odata/v4/main**. The public liveness endpoint is **http://127.0.0.1:4004/health**.
 
@@ -32,7 +44,7 @@ npm run dev:persistent
 
 This stores customers, products, orders and audit events in `.data/sales.sqlite`, creating and seeding it only on first use. Restarts retain the existing data. The driver is installed by npm; it requires no separate database server. Use one API process per local database. Before copying the database for backup, stop the API and preserve the entire `.data/` directory. The schema version is checked on startup; incompatible files are refused without being overwritten. Automated schema upgrades are not implemented.
 
-The included credentials are deliberate local fixtures and are activated only in the development profile. This version has no production deployment configuration.
+The included credentials are deliberate local fixtures and are activated only in the development profile. The repository's demonstration customers, catalog and transactions are intended for synthetic test data only. Do not import real customer records, employer or client code, private service bindings, or real credentials. This version has no production deployment configuration.
 
 | Local user | Password | Permissions |
 | --- | --- | --- |
@@ -109,4 +121,4 @@ Read the [architecture and trade-offs](docs/architecture.md), [roadmap](docs/roa
 
 The current scope is a single-organization backend with both ephemeral and persistent local storage. Production identity, PostgreSQL deployment and migrations, fulfillment, a stock movement ledger and a user interface remain explicit next iterations. Orders currently have no tenant or per-salesperson ownership boundary. Auditing records business events, without serializing credentials or customer profiles.
 
-[Project submission notes](docs/project-submission.md) contain a factual English description and a GitHub publication checklist.
+The proposed local development sequence is durable request idempotency, an inventory movement ledger, order lifecycle and partial fulfillment, followed by a browser-based operations interface. Production infrastructure is a separate track.
