@@ -8,7 +8,7 @@ Built with **TypeScript, Node.js, SAP CAP, OData v4 and SQLite**. It runs locall
 
 This is a personal software engineering project exploring how sales orders and inventory can remain consistent under concurrent requests, retries and failures. The goal is to evolve the current order API into an order management system with a traceable inventory ledger and a fulfillment workflow, while keeping the business rules testable independently of the HTTP framework.
 
-Version 0.2.0 is a functional development baseline, not a finished product or a production deployment. The [roadmap](docs/roadmap.md) describes proposed next iterations and their acceptance criteria. AI-assisted tooling has been used in the project, including documentation work.
+Version 0.2.0 is a functional development baseline, not a finished product or a production deployment. The [roadmap](docs/roadmap.md) describes proposed next iterations and their acceptance criteria.
 
 ## Run locally
 
