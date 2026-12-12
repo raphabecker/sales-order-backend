@@ -1,46 +1,39 @@
-# Proposed engine design
+# Proposed distributed escrow engine
 
-Status: design proposal; not implemented. The current CAP/SQLite backend remains the runnable baseline.
+Status: design direction only; not implemented. The existing CAP/SQLite application is the runnable baseline.
 
-## Architecture and ownership
+## Node model
 
-A Node.js HTTP adapter will submit commands to a standalone TypeScript engine. A planner computes candidate allocations, a command coordinator serializes authoritative state changes, and a reducer reconstructs warehouse balances, order state and the idempotency index from events. The filesystem journal is the source of truth; snapshots and query views are derived state.
+Each warehouse is an independent local Node.js process with a separate append-only journal, reconstructed state and request history. The node owns a quota of reservation rights for each SKU and can spend those rights on local reservations without asking another node. A controllable localhost message layer is responsible for injecting network delays, loss, duplication and partitions. A parent test harness coordinates workloads and process failures; it must not become the production authority for quota or reservation decisions.
 
-Initially there is one engine process and one journal owner. Up to 50 client requests may compete concurrently, but file appends and commit decisions are serialized. This makes the concurrency and durability rules explicit without claiming a distributed storage engine. The API will be replaced after engine verification; CAP and SQLite will then be removed from the target runtime.
+The engine is implemented in TypeScript without CAP or SQLite in its target runtime. The standard Node.js libraries supply filesystem, HTTP, child processes and testing primitives.
 
-## Allocation and inventory model
+## Safety and progress requirements
 
-For each warehouse and SKU, on-hand, reserved and available quantities are nonnegative integers, and available equals on-hand minus reserved. A reservation changes reserved and available, while fulfillment decreases both on-hand and the reservation. Releases and cancellation affect only outstanding reservations. For an accepted order line, ordered quantity equals fulfilled plus cancelled plus outstanding quantity; outstanding quantity may be reserved or awaiting allocation if the chosen policy permits it.
+For each SKU, total active reservations must never exceed the stock budget. Free spendable rights, outstanding reserved rights and rights temporarily in transit must account for the budget without double counting. The initial tests use a fixed synthetic stock budget; any future stock-changing operation must define how the budget changes.
 
-The proposed planner starts with a deterministic greedy baseline and compares it with bounded optimization on representative workloads. The objective should explicitly account for per-unit fulfillment costs, shipment count and warehouse priorities, with deterministic tie-breaking. Small inputs can be checked against exhaustive enumeration. Larger cases should report the cost and runtime trade-off rather than claim global optimality without evidence. The initial policy may reject orders that cannot be fully reserved; backorders can be considered separately.
+Local requests must not spend rights held by another node. During a partition, a node with sufficient local quota can continue reserving. A node without quota may reject or defer a request. Unavailability of some rights is preferable to overselling.
 
-## Command and commit protocol
+Each node has durable request identity and transfer identity. Initial client retries must be routed to the original owning node; cross-node deduplication is a separate design question, not a guarantee assumed from local deduplication.
 
-1. Receive a command with a unique request ID and canonical payload fingerprint.
-2. Under the coordinator's ordering discipline, check the existing idempotency record and validate the command against committed state.
-3. Compute the complete event batch for the command without publishing partial effects.
-4. Append one framed record containing the batch, sequence number, request ID, fingerprint and replayable result. Handle short writes and explicitly synchronize the journal before acknowledging durability.
-5. Apply the committed record to in-memory state and return its result. If an append/sync outcome is uncertain, stop accepting mutations until recovery resolves the journal state.
+The transfer protocol is a central open engineering task. It must define ownership transitions, durable sender and receiver state, retry behavior and recovery of half-finished transfers. No timeout or duplicate delivery may create new spendable rights. Progress after communication is restored should be tested under explicit eventual-delivery and recovery assumptions. A permanent partition need not permit all transfers to complete.
 
-This journal is itself the write-ahead record, not an independent second log requiring another atomic commit. A crash after persistence but before acknowledgement is resolved by retrying the same request ID. A complete unacknowledged operation may survive; acknowledged operations must survive under the tested process-crash and filesystem contract. An identical retry returns the stored result; a conflicting payload is rejected.
+## Single-node durability and recovery
 
-## Recovery and snapshots
+Begin with one journal and one owner. Define a record format, sequence validation, incomplete-tail handling, acknowledgement boundary and deterministic replay. The node must not acknowledge a command until its effects and request identity are durably recorded under the tested filesystem contract.
 
-A record format should specify lengths, version, sequence and checksum. Recovery validates the sequence and record integrity, discards only a demonstrably incomplete trailing record, and fails closed on unexpected corruption. Replay must not depend on wall-clock time or random IDs that were not recorded in committed events.
+The first failing test will use a parent process to interrupt a deliberately split append at controlled offsets of a bounded representative record, restart the node and compare recovered state with the acknowledged prefix. A complete unacknowledged operation may survive; replay and retries must not duplicate its effects. Process-kill tests do not establish hardware power-loss durability. A snapshot scheme is optional after journal replay is correct.
 
-Snapshots include the schema version, last applied sequence, integrity metadata, balances, order state and idempotency records. Write a temporary snapshot, synchronize it, publish it with an atomic rename and synchronize directory metadata where supported. Preserve the journal and previous valid snapshot until recovery has been verified. Start with no journal compaction; add safe segment retirement only if needed.
+## Verification
 
-Process-kill tests do not establish hardware power-loss durability. The engine will document filesystem assumptions and platform limitations; no multi-process journal writes are supported in the initial scope.
+Build an independent reference checker rather than reusing the engine's own accounting as the oracle. Check local nonnegative rights and global stock conservation over event histories and recovered state. Track acknowledged commands and unique reservation effects.
 
-## Verification and success criteria
+The seeded harness should exercise crashes before and after durable acknowledgement, incomplete writes, interrupted transfers, lost and duplicated messages, delayed delivery, partitions and client retries. Save failing seeds and enough history to reproduce violations.
 
-- Check stock conservation, nonnegative available quantities, reservation uniqueness, order quantity accounting and acknowledged-command survival using an independent reference model.
-- Exercise simultaneous overlapping reservations, cancellations, fulfillment and retries with identical and conflicting IDs.
-- Use a parent test runner to terminate child engine processes at deterministic seeded points: before append, during a deliberately split write, before/after synchronization, before response and during snapshot publication. Restart and compare journal-derived state to the expected committed outcomes. Separately inject short writes and I/O errors; do not treat a killed process as proof of power-loss behavior.
-- Run a proposed 1,000 crash/recovery scenarios, with zero acknowledged-command loss and zero invariant violations.
-- Benchmark a synthetic workload of 10 warehouses, 10,000 SKUs, 100,000 orders and 50 concurrent client writers, reporting throughput, p50/p95/p99 latency, memory and recovery time. These are unmeasured initial targets subject to the available desktop. Record any adjustment and its rationale.
-- Compare allocation quality with a greedy baseline and exact small-instance oracle. Define cost and split penalties before measuring.
+Acceptance targets: at least 1,000 reproducible fault scenarios with zero lost acknowledged operations, zero duplicate reservation effects and zero stock conservation violations. Proposed scale: 10 warehouses, 10,000 SKUs, 100,000 orders and 50 concurrent clients. Report actual performance measurements rather than claiming these targets have already been achieved.
 
-## Integration boundaries
+## Later work
 
-Keep the existing domain pricing rules where useful, with regression tests. The replacement API will expose command results and query views without using CAP to coordinate consistency. Seed or import only synthetic data. Avoid dual writes to two authoritative stores. The target engine uses Node.js filesystem, HTTP, crypto and test primitives; TypeScript compilation tooling must be available in the offline environment. The existing baseline still requires its current npm dependencies.
+Incremental availability views will be compared with a full reference recomputation over the same observed events; a partitioned node must not represent stale global information as guaranteed current availability. Allocation optimization and a web UI follow the distributed reservation core. The current CAP service remains a baseline until the new engine and its Node.js HTTP integration are verified.
+
+Detailed protocol state transitions, record encoding and optimization choices are intentionally left open for implementation and evaluation.

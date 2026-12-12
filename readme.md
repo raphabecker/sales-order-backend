@@ -1,18 +1,22 @@
 # Sales Order Backend
 
-A sales order and inventory backend evolving into a standalone multi-warehouse allocation and crash recovery engine.
+A sales order backend evolving into a distributed inventory engine with escrowed reservations across crash-prone warehouse nodes.
 
 The existing v0.2.0 baseline is built with **TypeScript, Node.js, SAP CAP, OData v4 and SQLite**. It runs locally without a SAP account, cloud subscription, global CAP CLI or database installation. The business rules and order service are independent of CAP; the framework is an adapter for HTTP, authorization and transactions.
 
 ## Project scope
 
-The next major iteration is a standalone multi-warehouse inventory allocation and recovery engine written in TypeScript and Node.js. It will replace CAP and move the authoritative reservation and order state away from SQLite transactions. The existing API, business rules and tests serve as a working baseline, not as the implementation of the new engine.
+The next major iteration is a distributed inventory engine written in TypeScript and Node.js. Each warehouse will run as an independent local process with its own append-only event log and a quota of each SKU that it can reserve without contacting other nodes. A custom quota-transfer protocol must preserve stock conservation even when messages are lost, delayed, duplicated or interrupted and nodes crash and recover independently.
 
-The central challenge is to design allocation algorithms, coordinate competing reservations, commit state changes to a durable event journal, and recover a consistent state after an interrupted write or process crash. The allocation planner will consider warehouse priorities, fulfillment cost, inventory availability and split shipments. The new runtime will use Node.js HTTP and filesystem primitives; no external database, cloud service, Docker or GPU is required for the engine.
+The central engineering challenge is to preserve the global invariant that total reserved stock never exceeds stock, while allowing local reservations during network partitions within a node's existing rights. The protocol, journal, recovery mechanisms and fault-injecting transport are new work. The existing CAP/SQLite application is a runnable baseline; the target engine replaces CAP and does not rely on SQLite transactions.
 
-Proposed acceptance targets are 10 warehouses, 10,000 SKUs, 100,000 orders, 50 concurrent client writers against one engine process, and 1,000 seeded process-crash/recovery cases. These are goals, not measured results. A successful engine must preserve acknowledged operations, reject duplicate effects, never oversell, and reconcile all inventory and order balances after recovery.
+Proposed acceptance targets are 10 warehouses, 10,000 SKUs, 100,000 orders, 50 concurrent clients, and at least 1,000 seeded scenarios involving crashes, partitions, torn writes, dropped, delayed and duplicated messages and retries. The required correctness result is zero lost acknowledged operations, duplicate reservation effects or stock conservation violations. These are goals, not measured results.
 
-The [roadmap](docs/roadmap.md) and [proposed engine design](docs/engine-design.md) describe the work remaining and how it will be tested. The new engine, allocation algorithms and CAP replacement have not been implemented yet.
+The engine will use Node.js standard-library runtime primitives for HTTP, files and child processes. Each node communicates through a controllable localhost message layer. No GPU, Docker, cloud or internet access is required at runtime. TypeScript tooling must be available; the existing baseline still has npm dependencies and a native SQLite driver.
+
+The first failing test will interrupt a journal append at controlled byte offsets and verify recovery of the acknowledged prefix. The next milestones are local escrow reservations, the transfer protocol and seeded invariant checking. Incremental availability, allocation optimization and a web UI are later extensions.
+
+See the [roadmap](docs/roadmap.md) and [proposed engine design](docs/engine-design.md). The distributed engine and CAP replacement have not been implemented yet.
 
 ## Run the existing baseline locally
 
