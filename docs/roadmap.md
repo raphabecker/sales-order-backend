@@ -1,72 +1,53 @@
 # Roadmap
 
-Version 0.2.0 provides an order workflow with transactional stock updates, cancellation, audit history and optional durable local SQLite storage. This roadmap describes proposed work, not implemented features or a fixed delivery commitment. Each iteration should preserve existing behavior and include automated regression and failure-case tests.
+The existing v0.2.0 backend is a functional baseline. The next major iteration will replace CAP and SQLite-based order consistency with a standalone TypeScript/Node.js multi-warehouse inventory allocation and recovery engine. The work below is proposed, not implemented. See [engine design](engine-design.md) for the initial protocol, invariants and test strategy.
 
-## Local development track
+## 1. Domain model and reference implementation
 
-The following increments are intended to run against the local API and SQLite without external accounts, cloud services or Docker. Exact priorities and domain policies can be refined before implementation.
+Define warehouse/SKU balances, orders, reservations, releases and partial fulfillment. Build a deterministic in-memory state machine and a simple independent reference model.
 
-### 1. Durable request idempotency
+- Reject invalid transitions and negative balances.
+- Verify that stock and order quantity invariants hold after generated command sequences.
+- Preserve the existing pricing and cancellation semantics where applicable.
 
-Introduce a client-supplied idempotency key scoped to the appropriate operation and caller. Persist a request fingerprint and order reference within the same transaction as order creation. Decide how to handle concurrent duplicates and retryable failures.
+## 2. Multi-warehouse allocation algorithms
 
-Acceptance criteria:
+Implement a deterministic allocation planner that balances available stock, warehouse priority, fulfillment costs and split shipments. Compare a greedy baseline with a bounded search or another justified optimization approach. Define how infeasible orders and ties are handled.
 
-- Replaying an identical request returns the original order without reserving more stock or duplicating audit events.
-- Reusing a key with a different payload returns a conflict.
-- Simultaneous requests with the same key produce at most one order.
-- Retries after a lost response or process restart preserve the original result.
+- Never allocate more than available stock.
+- Compare small cases against an exhaustive reference solver.
+- Report allocation cost, split count, runtime and any optimality trade-offs.
 
-### 2. Inventory movement ledger
+## 3. Concurrent reservations and durable idempotency
 
-Introduce explicit stock receipts, adjustments, reservations and releases with movement reasons and references. Define on-hand, reserved and available quantities before changing the existing stock representation. Consider warehouse-level allocation after single-location reconciliation is established.
+Implement a command coordinator with one authoritative writer, bounded queuing and deterministic ordering. Concurrent HTTP clients submit commands to that writer. Validate and commit an entire multi-SKU reservation as one logical operation. Record request IDs and fingerprints with their effects.
 
-Acceptance criteria:
+- Competing reservations cannot oversell or partially commit.
+- Replays return the original outcome without additional effects.
+- Conflicting reuse of a request ID is rejected.
+- Cancellation, expiration and fulfillment follow explicit quantity rules.
 
-- Inventory movements and affected balances are committed atomically.
-- Available stock cannot become negative through valid operations.
-- Ledger totals reconcile with stored balances after ordering, cancellation, adjustments and restart.
-- Failed operations leave neither orphaned movements nor partial balance changes.
+## 4. Event journal and crash recovery
 
-### 3. Order lifecycle and fulfillment
+Implement a local append-only journal using Node.js filesystem primitives, with framed checksummed records, monotonically increasing sequence numbers, durable acknowledgement and replay. Add versioned snapshots and safe checkpoint publication.
 
-Extend the current OPEN/CANCELLED lifecycle with explicit fulfillment states. Define valid transitions and quantity-level behavior for partial shipments, outstanding quantities and cancellation of unfulfilled items. Decide how returns and multiple fulfillment locations should fit into later iterations.
+- Recover all acknowledged operations after process termination.
+- Handle incomplete trailing records without accepting partial commands.
+- Fail explicitly on unexpected internal corruption instead of silently dropping committed history.
+- Recover identical state from journal replay and validated snapshot plus tail.
 
-Acceptance criteria:
+## 5. Fault injection, reference checking and benchmarks
 
-- Invalid state transitions and over-fulfillment are rejected.
-- Partial fulfillment preserves the relationship between ordered, fulfilled and outstanding quantities.
-- Cancellation releases only eligible unfulfilled reservations, exactly once.
-- Concurrent fulfillment and cancellation preserve inventory, order and audit consistency.
+Use seeded workloads, child-process termination at named commit/recovery boundaries and an independent reference reducer. Measure throughput, latency, memory and recovery duration on the actual desktop.
 
-### 4. Operations interface
+Proposed target workload: 10 warehouses, 10,000 SKUs, 100,000 orders and 50 concurrent submitting clients; 1,000 reproducible crash/recovery scenarios. These are initial acceptance targets, not benchmark results. Test recovery and load separately, then combine representative workloads. The required correctness result is zero invariant violations and zero lost acknowledged commands.
 
-Build a browser-based customer and catalog search, order entry, fulfillment and inventory view against the existing OData API. Keep the backend authoritative for pricing, permissions and state transitions.
+## 6. Replace CAP and integrate the engine
 
-Acceptance criteria:
+Expose a small Node.js HTTP API for catalog, orders, reservations, fulfillment and status. Reuse framework-independent TypeScript business rules and tests. Make the engine journal authoritative for inventory and order state; do not dual-write authoritative state to SQLite. Use synthetic seed data for migration tests. Remove CAP and obsolete SQLite dependencies once the replacement workflows pass regression tests.
 
-- A user can create an order, inspect its server-calculated total and follow its lifecycle.
-- Validation errors, inventory conflicts and stale versions are visible and actionable.
-- The UI does not bypass API permissions or require external services.
-- Core workflows are keyboard-accessible and covered by reproducible tests.
+The final engine should build and run with Node.js and TypeScript tooling without a GPU, Docker, external services or an external database. Any optional UI is secondary to the engine and its verification.
 
-### 5. Verification and local observability
+## Scope boundaries
 
-Extend domain and HTTP integration tests alongside every increment. Add deterministic generated input cases and invariant checks for inventory conservation, money calculations, idempotency and order quantities. Exercise failure rollback, restart recovery and competing requests. Add local structured logs and operational counters without storing credentials or customer profiles.
-
-Acceptance criteria:
-
-- The existing typecheck, test and build commands remain reproducible.
-- New workflows have successful, invalid, concurrent and rollback test cases where applicable.
-- Persistent state survives restarts and reconciles against its history.
-- Any reported performance measurements describe the actual local test environment.
-
-## Future infrastructure track
-
-These items are separate from the self-contained local workflow and require additional environment preparation.
-
-- **Database and migrations:** add PostgreSQL support, repeatable migrations and seeds, cross-process concurrency verification and backup/restore tests.
-- **Production identity and organization boundaries:** define organization and record ownership policies, then implement and test OIDC integration using an appropriate approved environment.
-- **Delivery and observability:** configure deployment, secret injection, database readiness and operational metrics after the storage and identity decisions are complete.
-
-Production deployment, real customer integrations and real personal or financial data are not required for the local project.
+The initial system has one engine process and one local journal owner. Concurrent writers are independent client requests, not independent processes writing the same file. Distributed consensus, multi-host replication, live customer systems and power-loss guarantees beyond the verified storage contract are outside the initial scope. All test data is synthetic.

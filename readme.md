@@ -1,16 +1,20 @@
 # Sales Order Backend
 
-A sales order and inventory API that keeps pricing, stock and order history consistent when requests fail or arrive concurrently.
+A sales order and inventory backend evolving into a standalone multi-warehouse allocation and crash recovery engine.
 
-Built with **TypeScript, Node.js, SAP CAP, OData v4 and SQLite**. It runs locally without a SAP account, cloud subscription, global CAP CLI or database installation. The business rules and order service are independent of CAP; the framework is an adapter for HTTP, authorization and transactions.
+The existing v0.2.0 baseline is built with **TypeScript, Node.js, SAP CAP, OData v4 and SQLite**. It runs locally without a SAP account, cloud subscription, global CAP CLI or database installation. The business rules and order service are independent of CAP; the framework is an adapter for HTTP, authorization and transactions.
 
 ## Project scope
 
-This is a personal software engineering project exploring how sales orders and inventory can remain consistent under concurrent requests, retries and failures. The goal is to evolve the current order API into an order management system with a traceable inventory ledger and a fulfillment workflow, while keeping the business rules testable independently of the HTTP framework.
+The next major iteration is a standalone multi-warehouse inventory allocation and recovery engine written in TypeScript and Node.js. It will replace CAP and move the authoritative reservation and order state away from SQLite transactions. The existing API, business rules and tests serve as a working baseline, not as the implementation of the new engine.
 
-Version 0.2.0 is a functional development baseline, not a finished product or a production deployment. The [roadmap](docs/roadmap.md) describes proposed next iterations and their acceptance criteria.
+The central challenge is to design allocation algorithms, coordinate competing reservations, commit state changes to a durable event journal, and recover a consistent state after an interrupted write or process crash. The allocation planner will consider warehouse priorities, fulfillment cost, inventory availability and split shipments. The new runtime will use Node.js HTTP and filesystem primitives; no external database, cloud service, Docker or GPU is required for the engine.
 
-## Run locally
+Proposed acceptance targets are 10 warehouses, 10,000 SKUs, 100,000 orders, 50 concurrent client writers against one engine process, and 1,000 seeded process-crash/recovery cases. These are goals, not measured results. A successful engine must preserve acknowledged operations, reject duplicate effects, never oversell, and reconcile all inventory and order balances after recovery.
+
+The [roadmap](docs/roadmap.md) and [proposed engine design](docs/engine-design.md) describe the work remaining and how it will be tested. The new engine, allocation algorithms and CAP replacement have not been implemented yet.
+
+## Run the existing baseline locally
 
 Install Node.js 22.12 or newer and npm. Node 22 LTS is selected in `.nvmrc`.
 
@@ -119,6 +123,8 @@ The [CI workflow](.github/workflows/ci.yml) runs the same checks on Linux and Wi
 
 Read the [architecture and trade-offs](docs/architecture.md), [roadmap](docs/roadmap.md), [change log](CHANGELOG.md) and [contribution guide](CONTRIBUTING.md).
 
-The current scope is a single-organization backend with both ephemeral and persistent local storage. Production identity, PostgreSQL deployment and migrations, fulfillment, a stock movement ledger and a user interface remain explicit next iterations. Orders currently have no tenant or per-salesperson ownership boundary. Auditing records business events, without serializing credentials or customer profiles.
+The existing baseline is a single-organization backend. [Architecture and decisions](docs/architecture.md) describes that implementation. The standalone engine and migration are future work described in [engine design](docs/engine-design.md) and the [roadmap](docs/roadmap.md).
 
-The proposed local development sequence is durable request idempotency, an inventory movement ledger, order lifecycle and partial fulfillment, followed by a browser-based operations interface. Production infrastructure is a separate track.
+## License
+
+The original project source is available under the [MIT License](LICENSE). Third-party dependencies retain their respective licenses.

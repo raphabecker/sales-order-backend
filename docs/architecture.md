@@ -1,4 +1,6 @@
-# Architecture and decisions
+# Architecture and decisions — v0.2.0 baseline
+
+This document describes the existing CAP/SQLite implementation. For the proposed standalone TypeScript engine, including CAP replacement and custom durability, see [engine design](engine-design.md) and the [roadmap](roadmap.md). The proposed engine is not implemented yet.
 
 ## Boundaries
 
